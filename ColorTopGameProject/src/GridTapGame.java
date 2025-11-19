@@ -1,5 +1,6 @@
 import javax.swing.*;
 import java.awt.*;
+import java.awt.image.BufferedImage;
 import java.io.*;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -11,50 +12,57 @@ import javax.sound.sampled.Clip;
 
 public class GridTapGame extends JFrame {
 
-    // 💡 디자인 상수 (더 깔끔하고 심플한 모던 테마로 변경)
-    public static final Color BACKGROUND_COLOR = new Color(248, 248, 248); // 아주 밝은 회색
-    public static final Color FOREGROUND_COLOR = new Color(30, 30, 30); // 짙은 글자색
-    public static final Color ACCENT_COLOR = new Color(0, 110, 180); // 세련된 딥 블루
-    public static final Color NORMAL_BUTTON_BG_COLOR = new Color(220, 220, 220); // 일반 버튼 배경
+    // 디자인 상수
+    public static final Color BACKGROUND_COLOR = new Color(248, 248, 248);
+    public static final Color FOREGROUND_COLOR = new Color(30, 30, 30);
+    public static final Color ACCENT_COLOR = new Color(0, 110, 180);
+    public static final Color NORMAL_BUTTON_BG_COLOR = new Color(220, 220, 220);
     public static final Color NORMAL_BUTTON_FG_COLOR = new Color(30, 30, 30);
-    public static final Color ACCENT_BUTTON_FG_COLOR = Color.WHITE; // 강조 버튼 글자색
-
-    // 게임 타일 색상
-    public static final Color GAME_TILE_NORMAL_COLOR = Color.WHITE; // 타일 기본색은 흰색으로
+    public static final Color ACCENT_BUTTON_FG_COLOR = Color.WHITE;
+    public static final Color GAME_TILE_NORMAL_COLOR = Color.WHITE;
     public static final Color GAME_TILE_BORDER_COLOR = new Color(190, 190, 190);
-    public static final Color TARGET_COLOR = new Color(255, 60, 60); // 강렬한 레드 (타겟 명확성 확보)
+    public static final Color TARGET_COLOR = new Color(255, 60, 60);
 
-
-    // 💡 사운드 파일 상수 (변경 없음)
+    // 사운드 상수
     public static final String CORRECT_SOUND = "correct.wav";
     public static final String WRONG_SOUND = "wrong.wav";
     public static final String FINISH_SOUND = "finish.wav";
     public static final String GAME_BGM = "game_bgm.wav";
 
-    // BGM 클립을 저장할 필드 추가
     private Clip bgmClip;
-
-    // 랭킹 데이터를 저장할 파일 이름
     private static final String RANKING_FILE = "tap_game_ranking.ser";
 
-    // 난이도 설정 (변경 없음)
+    // 💡 난이도 설정 (5단계 + 특수 규칙 추가)
     public enum Difficulty {
-        EASY(5, 10, "하 (5x5, 10회)"),
-        NORMAL(9, 15, "중 (9x9, 15회)"),
-        HARD(12, 20, "상 (12x12, 20회)");
+        // gridSize, targetCount, name, targetDuration(ms, -1은 안사라짐), penaltyTime(ms)
+
+        VERY_EASY(4, 10, "입문 (4x4)", -1, 500),
+
+        EASY(6, 15, "초급 (6x6)", -1, 500),
+
+        NORMAL(8, 20, "중급 (8x8)", -1, 500),
+
+        // 상급: 1초 뒤 사라짐 / 20회
+        HARD(10, 20, "상급 (사라짐!)", 1000, 500),
+
+        // 최고수: 0.8초 뒤 사라짐 / 20회 / 페널티 1.5초
+        EXPERT(10, 20, "최고수 (지옥)", 800, 1500);
 
         public final int gridSize;
         public final int targetCount;
         public final String displayName;
+        public final int targetDuration; // 타겟 유지 시간 (-1: 무제한)
+        public final int penaltyTime;    // 오답 페널티 시간
 
-        Difficulty(int gridSize, int targetCount, String displayName) {
+        Difficulty(int gridSize, int targetCount, String displayName, int targetDuration, int penaltyTime) {
             this.gridSize = gridSize;
             this.targetCount = targetCount;
             this.displayName = displayName;
+            this.targetDuration = targetDuration;
+            this.penaltyTime = penaltyTime;
         }
     }
 
-    // 랭킹 항목 클래스 (변경 없음)
     public static class RankEntry implements Serializable {
         private static final long serialVersionUID = 1L;
         public final String name;
@@ -67,18 +75,17 @@ public class GridTapGame extends JFrame {
     }
 
     private HashMap<Difficulty, ArrayList<RankEntry>> rankingMap;
-
     private JPanel currentPanel;
     private long startTime;
     private Timer gameTimer;
-
     private Difficulty currentDifficulty = Difficulty.NORMAL;
 
     public GridTapGame() {
-        setTitle("반응 속도 게임"); // 💡 제목 변경
+        setTitle("Color Rush");
         setSize(550, 650);
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         setLocationRelativeTo(null);
+        setIconImage(createAppIcon());
 
         loadRanking();
 
@@ -93,10 +100,25 @@ public class GridTapGame extends JFrame {
         currentPanel = new StartPanel(this);
         add(currentPanel);
 
+        // 전체 화면 설정 (전시회용)
+        setUndecorated(true);
+        setExtendedState(JFrame.MAXIMIZED_BOTH);
+
         setVisible(true);
     }
 
-    // 화면 전환 메서드 (변경 없음)
+    private Image createAppIcon() {
+        BufferedImage image = new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g2 = image.createGraphics();
+        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g2.setColor(ACCENT_COLOR);
+        g2.fillOval(0, 0, 64, 64);
+        g2.setColor(TARGET_COLOR);
+        g2.fillOval(16, 16, 32, 32);
+        g2.dispose();
+        return image;
+    }
+
     public void switchPanel(JPanel newPanel) {
         getContentPane().removeAll();
         currentPanel = newPanel;
@@ -105,17 +127,12 @@ public class GridTapGame extends JFrame {
         repaint();
     }
 
-    // 게임 시작 (타이머 간격 변경: 10ms로 더 부드럽게)
     public void startGame(Difficulty difficulty) {
         this.currentDifficulty = difficulty;
-
         GamePanel panelToStart = new GamePanel(this, difficulty);
-
         switchPanel(panelToStart);
 
         startTime = System.currentTimeMillis();
-
-        // 💡 타이머 간격 100ms -> 10ms로 수정하여 더 부드러운 시간 업데이트 (게임의 깔끔함 향상)
         gameTimer = new Timer(10, e -> {
             long elapsedTime = System.currentTimeMillis() - startTime;
             panelToStart.updateTime(elapsedTime);
@@ -126,45 +143,44 @@ public class GridTapGame extends JFrame {
         panelToStart.nextTarget();
     }
 
-    // 게임 종료 (변경 없음)
-    public void endGame() {
-        if (gameTimer != null) {
-            gameTimer.stop();
-        }
-
+    // 🌟 게임 중단 (홈으로 나가기)
+    public void abortGame() {
+        if (gameTimer != null) gameTimer.stop();
         SoundManager.stopBGM(bgmClip);
+        switchPanel(new StartPanel(this));
+    }
 
+    public void addPenaltyTime(long penaltyMillis) {
+        this.startTime -= penaltyMillis;
+    }
+
+    public void endGame() {
+        if (gameTimer != null) gameTimer.stop();
+        SoundManager.stopBGM(bgmClip);
         long finalTime = System.currentTimeMillis() - startTime;
-
         switchPanel(new ResultPanel(this, finalTime, currentDifficulty));
     }
 
-    // 랭킹 저장 및 정렬 (변경 없음)
     public void saveRank(Difficulty difficulty, String name, long timeMillis) {
         ArrayList<RankEntry> ranks = rankingMap.get(difficulty);
         ranks.add(new RankEntry(name, timeMillis));
-
         Collections.sort(ranks, Comparator.comparingLong(r -> r.timeMillis));
-
-        while (ranks.size() > 10) {
-            ranks.remove(ranks.size() - 1);
-        }
+        while (ranks.size() > 10) ranks.remove(ranks.size() - 1);
     }
 
-    // 랭킹 리스트 가져오기 (변경 없음)
     public ArrayList<RankEntry> getRanking(Difficulty difficulty) {
         return rankingMap.get(difficulty);
     }
 
-    // 파일 입출력 로직 (변경 없음)
     @SuppressWarnings("unchecked")
     private void loadRanking() {
         try (ObjectInputStream ois = new ObjectInputStream(new FileInputStream(RANKING_FILE))) {
             rankingMap = (HashMap<Difficulty, ArrayList<RankEntry>>) ois.readObject();
-        } catch (FileNotFoundException e) {
-            initializeRankingMap();
-        } catch (IOException | ClassNotFoundException e) {
-            System.err.println("랭킹 로드 중 오류 발생: " + e.getMessage());
+            // 💡 파일에 없는 새로운 난이도 추가 시 자동 생성 (오류 방지)
+            for (Difficulty d : Difficulty.values()) {
+                if (!rankingMap.containsKey(d)) rankingMap.put(d, new ArrayList<>());
+            }
+        } catch (Exception e) {
             initializeRankingMap();
         }
     }
@@ -173,7 +189,7 @@ public class GridTapGame extends JFrame {
         try (ObjectOutputStream oos = new ObjectOutputStream(new FileOutputStream(RANKING_FILE))) {
             oos.writeObject(rankingMap);
         } catch (IOException e) {
-            System.err.println("랭킹 저장 중 오류 발생: " + e.getMessage());
+            System.err.println("랭킹 저장 오류: " + e.getMessage());
         }
     }
 
@@ -187,19 +203,58 @@ public class GridTapGame extends JFrame {
     public static void main(String[] args) {
         try {
             UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
+        } catch (Exception e) { e.printStackTrace(); }
 
-        // 폰트 가독성 설정 (폰트 크기 조정)
-        Font defaultFont = new Font("맑은 고딕", Font.PLAIN, 14); // 12 -> 14로 키움
+        Font defaultFont = new Font("맑은 고딕", Font.PLAIN, 14);
         UIManager.put("Label.font", defaultFont);
         UIManager.put("Button.font", defaultFont);
         UIManager.put("TextField.font", defaultFont);
-        UIManager.put("TextArea.font", new Font("맑은 고딕", Font.PLAIN, 16)); // 14 -> 16으로 키움
+        UIManager.put("TextArea.font", new Font("맑은 고딕", Font.PLAIN, 16));
         UIManager.put("ComboBox.font", defaultFont);
-        UIManager.put("TitledBorder.font", defaultFont);
 
         SwingUtilities.invokeLater(GridTapGame::new);
+    }
+
+    // --- 커스텀 컴포넌트 ---
+    public static class ModernButton extends JButton {
+        private Color normalColor, hoverColor, pressedColor;
+        public ModernButton(String text, Color bgColor, Color fgColor) {
+            super(text);
+            this.normalColor = bgColor;
+            this.hoverColor = bgColor.brighter();
+            this.pressedColor = bgColor.darker();
+            setFont(new Font("맑은 고딕", Font.BOLD, 20));
+            setForeground(fgColor);
+            setContentAreaFilled(false); setFocusPainted(false); setBorderPainted(false); setOpaque(false);
+            addChangeListener(e -> repaint());
+        }
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            if (getModel().isPressed()) g2.setColor(pressedColor);
+            else if (getModel().isRollover()) g2.setColor(hoverColor);
+            else g2.setColor(normalColor);
+            g2.fillRoundRect(0, 0, getWidth(), getHeight(), 30, 30);
+            super.paintComponent(g);
+            g2.dispose();
+        }
+    }
+
+    public static class TileButton extends JButton {
+        private static final int ARC_SIZE = 20;
+        private static final Color HOVER_COLOR = new Color(240, 240, 240);
+        public TileButton() {
+            setContentAreaFilled(false); setFocusPainted(false); setBorderPainted(false); setOpaque(false);
+        }
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            if (getModel().isRollover() && getBackground().equals(GAME_TILE_NORMAL_COLOR)) g2.setColor(HOVER_COLOR);
+            else g2.setColor(getBackground());
+            g2.fillRoundRect(0, 0, getWidth(), getHeight(), ARC_SIZE, ARC_SIZE);
+            g2.dispose();
+        }
     }
 }
